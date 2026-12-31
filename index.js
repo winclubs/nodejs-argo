@@ -13,16 +13,16 @@ const AUTO_ACCESS = process.env.AUTO_ACCESS || false; // false关闭自动保活
 const FILE_PATH = process.env.FILE_PATH || '.tmp';   // 运行目录,sub节点文件保存目录
 const SUB_PATH = process.env.SUB_PATH || 'sub';       // 订阅路径
 const PORT = process.env.SERVER_PORT || process.env.PORT || 3000;        // http服务订阅端口
-const UUID = process.env.UUID || '538a4b70-b763-499d-bc6e-42f576ef4641'; // 使用哪吒v1,在不同的平台运行需修改UUID,否则会覆盖
+const UUID = process.env.UUID || '15d27851-8915-4a5a-8ebd-518cb5411e0b'; // 使用哪吒v1,在不同的平台运行需修改UUID,否则会覆盖
 const NEZHA_SERVER = process.env.NEZHA_SERVER || '';        // 哪吒v1填写形式: nz.abc.com:8008  哪吒v0填写形式：nz.abc.com
 const NEZHA_PORT = process.env.NEZHA_PORT || '';            // 使用哪吒v1请留空，哪吒v0需填写
 const NEZHA_KEY = process.env.NEZHA_KEY || '';              // 哪吒v1的NZ_CLIENT_SECRET或哪吒v0的agent密钥.
-const ARGO_DOMAIN = process.env.ARGO_DOMAIN || 'bgo.moese.eu.cc';          // 固定隧道域名,留空即启用临时隧道
-const ARGO_AUTH = process.env.ARGO_AUTH || 'eyJhIjoiZmY3ZGJmYmU5MjVkN2UyMmI5NWY4N2NhYmRiOWUxMGEiLCJ0IjoiNTFiNmFiZjMtMjQyMy00YzU5LThkZTctMDFiMTU2ZWEwZTRiIiwicyI6Ik1XUmtOV1poWVRFdE1ERmxZaTAwTldVNUxUaGpPV0l0WlRjek1tRTVaakE0TXpZNSJ9';              // 固定隧道密钥json或token,留空即启用临时隧道,json获取地址：https://json.zone.id
+const ARGO_DOMAIN = process.env.ARGO_DOMAIN || 'enzonic.classc.eu.cc';          // 固定隧道域名,留空即启用临时隧道
+const ARGO_AUTH = process.env.ARGO_AUTH || 'eyJhIjoiZmY3ZGJmYmU5MjVkN2UyMmI5NWY4N2NhYmRiOWUxMGEiLCJ0IjoiOWU0MWRhMjItM2E1ZS00NzM1LTliMmItYjIyNTI5ZTI5MmM4IiwicyI6Ik56TXpZV1k1WmpjdE56RXdZeTAwTlRrNExUa3pPRGN0WlRneE1tSmpPVEUwT0dSaSJ9';              // 固定隧道密钥json或token,留空即启用临时隧道,json获取地址：https://json.zone.id
 const ARGO_PORT = process.env.ARGO_PORT || 8001;            // 固定隧道端口,使用token需在cloudflare后台设置和这里一致
 const CFIP = process.env.CFIP || 'saas.sin.fan';            // 节点优选域名或优选ip  
 const CFPORT = process.env.CFPORT || 443;                   // 节点优选域名或优选ip对应的端口
-const NAME = process.env.NAME || 'bgo';                        // 节点名称
+const NAME = process.env.NAME || 'enzonic';                        // 节点名称
 
 // 创建运行文件夹
 if (!fs.existsSync(FILE_PATH)) {
@@ -50,8 +50,9 @@ const botName = generateRandomName();
 const phpName = generateRandomName();
 let npmPath = path.join(FILE_PATH, npmName);
 let phpPath = path.join(FILE_PATH, phpName);
-let webPath = path.join(FILE_PATH, webName);
-let botPath = path.join(FILE_PATH, botName);
+// 若固定名称的二进制已存在则直接复用，避免每次启动重新下载
+let webPath = fs.existsSync(path.join(FILE_PATH, 'web')) ? path.join(FILE_PATH, 'web') : path.join(FILE_PATH, webName);
+let botPath = fs.existsSync(path.join(FILE_PATH, 'bot')) ? path.join(FILE_PATH, 'bot') : path.join(FILE_PATH, botName);
 let subPath = path.join(FILE_PATH, 'sub.txt');
 let listPath = path.join(FILE_PATH, 'list.txt');
 let bootLogPath = path.join(FILE_PATH, 'boot.log');
@@ -93,7 +94,9 @@ function deleteNodes() {
 function cleanupOldFiles() {
   try {
     const files = fs.readdirSync(FILE_PATH);
+    const keepFiles = ['web', 'bot']; // 保留手动上传的依赖文件
     files.forEach(file => {
+      if (keepFiles.includes(file)) return;
       const filePath = path.join(FILE_PATH, file);
       try {
         const stat = fs.statSync(filePath);
@@ -184,17 +187,19 @@ async function downloadFilesAndRun() {
     return;
   }
 
-  const downloadPromises = filesToDownload.map(fileInfo => {
-    return new Promise((resolve, reject) => {
-      downloadFile(fileInfo.fileName, fileInfo.fileUrl, (err, filePath) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(filePath);
-        }
+  const downloadPromises = filesToDownload
+    .filter(fileInfo => !fs.existsSync(fileInfo.fileName))
+    .map(fileInfo => {
+      return new Promise((resolve, reject) => {
+        downloadFile(fileInfo.fileName, fileInfo.fileUrl, (err, filePath) => {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(filePath);
+          }
+        });
       });
     });
-  });
 
   try {
     await Promise.all(downloadPromises);
@@ -277,7 +282,7 @@ uuid: ${UUID}`;
   }
 
   // 运行xr-ay
-  const command1 = `nohup ${webPath} -c ${FILE_PATH}/config.json >/dev/null 2>&1 &`;
+  const command1 = `nohup ${webPath} -c ${FILE_PATH}/config.json >${FILE_PATH}/web.out 2>${FILE_PATH}/web.err &`;
   try {
     await exec(command1);
     console.log(`${webName} is running`);
@@ -299,7 +304,7 @@ uuid: ${UUID}`;
     }
 
     try {
-      await exec(`nohup ${botPath} ${args} >/dev/null 2>&1 &`);
+      await exec(`nohup ${botPath} ${args} >${FILE_PATH}/bot.out 2>${FILE_PATH}/bot.err &`);
       console.log(`${botName} is running`);
       await new Promise((resolve) => setTimeout(resolve, 2000));
     } catch (error) {
@@ -534,7 +539,7 @@ async function uploadNodes() {
 // 90s后删除相关文件
 function cleanFiles() {
   setTimeout(() => {
-    const filesToDelete = [bootLogPath, configPath, webPath, botPath];
+    const filesToDelete = [bootLogPath, configPath, webPath, botPath].filter(f => !['web', 'bot'].includes(path.basename(f)));
 
     if (NEZHA_PORT) {
       filesToDelete.push(npmPath);
@@ -633,6 +638,44 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end("Hello world!<br><br>You can access /{SUB_PATH}(Default: /sub) to get your nodes!");
+    }
+    return;
+  }
+
+  // 诊断路由：输出进程、端口、日志
+  if (urlPath === '/diag') {
+    try {
+      const net = require("net");
+      const portCheck = (port) => new Promise((resolve) => {
+        const s = net.connect(port, '127.0.0.1');
+        s.setTimeout(1500);
+        s.on('connect', () => { s.destroy(); resolve(true); });
+        s.on('timeout', () => { s.destroy(); resolve(false); });
+        s.on('error', () => resolve(false));
+      });
+      const ports = {};
+      for (const p of [8001, 3001, 3002, 3003, 3004, Number(PORT)]) {
+        ports[p] = await portCheck(p);
+      }
+      const procs = [];
+      try {
+        for (const pid of fs.readdirSync('/proc').filter(x => /^\d+$/.test(x))) {
+          try {
+            const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim();
+            if (cmd) procs.push(pid + ': ' + cmd.slice(0, 120));
+          } catch (e) { }
+        }
+      } catch (e) { }
+      const logs = {};
+      for (const f of ['web.err', 'web.out', 'bot.err', 'bot.out']) {
+        try { logs[f] = fs.readFileSync(path.join(FILE_PATH, f), 'utf8').slice(0, 1500); }
+        catch (e) { logs[f] = '(none)'; }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ time: new Date().toISOString(), ports, procs, logs }, null, 1));
+    } catch (e) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('diag error: ' + e.message);
     }
     return;
   }
